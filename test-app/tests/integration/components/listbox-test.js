@@ -3743,6 +3743,101 @@ module('Integration | Component | <Listbox>', function (hooks) {
     assert.strictEqual(callCount, 0, 'onSubmit not called');
   });
 
+  test('should scroll keyboard-active options into view inside the listbox', async function (assert) {
+    assert.expect(48);
+    this.set('items', [0, 1, 2, 3, 4, 5]);
+
+    await render(hbs`
+      <Listbox as |listbox|>
+        <listbox.Button>Trigger</listbox.Button>
+        <listbox.Options
+          style="position: relative; height: 80px; overflow-y: auto; margin: 0; padding: 0; border: 0;"
+          as |options|
+        >
+          {{#each this.items as |item|}}
+            <options.Option
+              @value={{item}}
+              @disabled={{eq item 2}}
+              style="display: block; height: 40px; box-sizing: border-box;"
+            >
+              Option {{item}}
+            </options.Option>
+          {{/each}}
+        </listbox.Options>
+      </Listbox>
+    `);
+
+    await click(getListboxButton());
+    let listbox = getListbox();
+    let options = getListboxOptions();
+    let windowScroll = window.scrollY;
+
+    assert.true(listbox.scrollHeight > listbox.clientHeight, 'listbox scrolls');
+
+    let navigate = async (key, index) => {
+      await triggerKeyEvent(listbox, 'keyup', key);
+      assertActiveListboxOption(options[index]);
+
+      let container = listbox.getBoundingClientRect();
+      let option = options[index].getBoundingClientRect();
+      assert.true(
+        option.top >= container.top - 1,
+        `option ${index} top is visible after ${key}`
+      );
+      assert.true(
+        option.bottom <= container.bottom + 1,
+        `option ${index} bottom is visible after ${key}`
+      );
+      assert.strictEqual(
+        window.scrollY,
+        windowScroll,
+        'window does not scroll'
+      );
+    };
+
+    await navigate('ArrowDown', 0);
+    await navigate('ArrowRight', 1);
+    assert.strictEqual(listbox.scrollTop, 0, 'visible options do not scroll');
+
+    // Option 2 is disabled and must be skipped.
+    await navigate('ArrowDown', 3);
+    assert.true(listbox.scrollTop > 0, 'scrolls down to the active option');
+
+    await navigate('End', 5);
+    let endScroll = listbox.scrollTop;
+    await navigate('ArrowDown', 5);
+    assert.strictEqual(listbox.scrollTop, endScroll, 'no movement at the end');
+
+    await navigate('ArrowUp', 4);
+    await navigate('ArrowLeft', 3);
+    await navigate('Home', 0);
+    assert.strictEqual(
+      listbox.scrollTop,
+      0,
+      'scrolls back to the first option'
+    );
+
+    await navigate('PageDown', 5);
+    await navigate('PageUp', 0);
+
+    await triggerKeyEvent(listbox, 'keyup', 'Escape');
+    await focus(getListboxButton());
+    await triggerKeyEvent(getListboxButton(), 'keyup', 'ArrowUp');
+
+    listbox = getListbox();
+    options = getListboxOptions();
+    assertActiveListboxOption(options[5]);
+    assert.true(
+      listbox.scrollTop > 0,
+      'keyboard opening reveals the last option'
+    );
+    assert.true(
+      options[5].getBoundingClientRect().bottom <=
+        listbox.getBoundingClientRect().bottom + 1,
+      'last option is visible when opening with ArrowUp'
+    );
+  });
+
   test('should scroll to selected item only once', async function (assert) {
     this.set('items', [1, 2, 3, 4]);
     this.set('selected', 1);
