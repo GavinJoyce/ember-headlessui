@@ -95,6 +95,8 @@ export default class ListboxComponent extends Component {
 
   @action
   handleKeyUp(event) {
+    let previousActiveOptionIndex = this.activeOptionIndex;
+
     if (event.key === 'ArrowDown') {
       if (!this.isOpen) {
         this.activateBehaviour = ACTIVATE_FIRST;
@@ -123,6 +125,10 @@ export default class ListboxComponent extends Component {
       this.setLastOptionActive();
     } else if (event.key === 'Escape') {
       this.isOpen = false;
+    }
+
+    if (PREVENTED_KEYDOWN_EVENTS.has(event.key)) {
+      this.scrollActiveOptionIntoView(previousActiveOptionIndex);
     }
   }
 
@@ -242,6 +248,7 @@ export default class ListboxComponent extends Component {
     this.selectedOptionIndexes = new TrackedSet(selectedIndexes);
 
     if (this.selectedOptionIndexes.size === 0) {
+      let previousActiveOptionIndex = this.activeOptionIndex;
       switch (this.activateBehaviour) {
         case ACTIVATE_FIRST:
           this.setFirstOptionActive();
@@ -250,6 +257,9 @@ export default class ListboxComponent extends Component {
           this.setLastOptionActive();
           break;
       }
+
+      // Opening with the Up or Down key activates an option after rendering.
+      this.scrollActiveOptionIntoView(previousActiveOptionIndex);
     } else {
       this.activeOptionIndex = Math.min(...this.selectedOptionIndexes);
     }
@@ -318,7 +328,18 @@ export default class ListboxComponent extends Component {
     }
   }
 
-  scrollIntoView(optionElement) {
+  scrollActiveOptionIntoView(previousActiveOptionIndex) {
+    let optionElement = this.optionElements[this.activeOptionIndex];
+    if (
+      this.isOpen &&
+      previousActiveOptionIndex !== this.activeOptionIndex &&
+      optionElement
+    ) {
+      this.scrollIntoView(optionElement, true);
+    }
+  }
+
+  scrollIntoView(optionElement, nearest = false) {
     // The option may have been removed from the DOM by a re-render while
     // still registered with the listbox (e.g. search/type-ahead racing a
     // re-render) — without a parent there is nothing to scroll.
@@ -331,10 +352,30 @@ export default class ListboxComponent extends Component {
     // jerk the window, we just want to make the the option element visible
     // inside its container.
 
-    optionElement.parentElement.scroll(
-      0,
-      optionElement.offsetTop - optionElement.parentElement.offsetTop
-    );
+    let container = optionElement.parentElement;
+
+    if (nearest) {
+      let containerRect = container.getBoundingClientRect();
+      let optionRect = optionElement.getBoundingClientRect();
+      let scale = containerRect.height / container.offsetHeight;
+      if (!scale) {
+        return;
+      }
+
+      let top = containerRect.top + container.clientTop * scale;
+      let bottom = top + container.clientHeight * scale;
+
+      // Keyboard navigation should only scroll when the new option is outside
+      // the visible area. Convert visual distances to scroll coordinates.
+      if (optionRect.top < top) {
+        container.scrollTop += (optionRect.top - top) / scale;
+      } else if (optionRect.bottom > bottom) {
+        container.scrollTop += (optionRect.bottom - bottom) / scale;
+      }
+      return;
+    }
+
+    container.scroll(0, optionElement.offsetTop - container.offsetTop);
   }
 
   @action
